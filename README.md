@@ -41,6 +41,8 @@ $env:ZIGO_AISALES_AGENT_TOKEN = "zigo_at_..."
 
 CLI 不接受 `--token`。Token 由租户管理员通过 AiSales 租户后台 API 创建，原文只显示一次，服务端只保存 SHA-256 哈希。轮换时先创建最小权限短有效期新 Token，更新宿主 Secret 并验证只读调用，再撤销旧 Token；不要把 Token 写入命令历史、manifest、日志或 Git。
 
+远程服务地址必须使用 HTTPS，且不能在 URL 中嵌入用户名或密码；`http://` 只允许 localhost 本地验收。
+
 ## 本地端到端验收
 
 默认使用临时 SQLite；加 `--postgres` 后只接受本机 `127.0.0.1:15432` 的

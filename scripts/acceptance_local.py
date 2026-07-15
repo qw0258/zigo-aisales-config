@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 import socket
@@ -62,7 +63,7 @@ def main() -> int:
                 services.tenant_agent_token_repo.create_token(
                     tenant_id=tenant_id,
                     name="Local acceptance",
-                    scopes=["config:read", "direct_prompt:write", "config:rollback"],
+                    scopes=["config:read", "direct_prompt:write", "notification:write", "config:rollback"],
                     expires_in_days=1,
                 )
             )
@@ -95,10 +96,77 @@ def main() -> int:
                 reason="local acceptance",
             )
             assert rolled_back["status"] == "rolled_back"
+            notification_before = asyncio.run(
+                services.multi_tenant_config_store.save_tenant_notification_config(
+                    tenant_id,
+                    {
+                        "enabled": False,
+                        "provider": "wecom",
+                        "webhook_url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=local-acceptance",
+                        "webhook_secret": "local-acceptance-secret",
+                        "default_template": "",
+                        "rules": [],
+                    },
+                )
+            )
+            notification_manifest = {
+                "api_version": "zigo.aisales/v1",
+                "kind": "TenantConfigChange",
+                "resource": "notification_config",
+                "target": {"scope": "tenant"},
+                "state": "present",
+                "spec": {"enabled": True},
+            }
+            notification_plan = client.plan(notification_manifest)
+            notification_plan_id = str(notification_plan["id"])
+            plan_storage = asyncio.run(
+                _workflow_storage(services, table="tenant_agent_plans", record_id=notification_plan_id)
+            )
+            assert notification_before["webhook_url"] not in plan_storage
+            assert notification_before["webhook_secret"] not in plan_storage
+            notification_change = client.apply(
+                notification_plan_id,
+                confirmation=f"APPLY {notification_plan_id}",
+                idempotency_key="local-acceptance-notification-001",
+            )
+            notification_change_id = str(notification_change["id"])
+            change_storage = asyncio.run(
+                _workflow_storage(services, table="tenant_agent_changes", record_id=notification_change_id)
+            )
+            assert notification_before["webhook_url"] not in change_storage
+            assert notification_before["webhook_secret"] not in change_storage
+            notification_current = asyncio.run(
+                services.multi_tenant_config_store.get_tenant_notification_config(tenant_id)
+            )
+            asyncio.run(
+                services.multi_tenant_config_store.save_tenant_notification_config(
+                    tenant_id,
+                    {**notification_current, "webhook_secret": "rotated-local-secret"},
+                )
+            )
+            assert client.verify(notification_change_id)["matches"] is True
+            notification_rollback = client.rollback(
+                notification_change_id,
+                confirmation=f"ROLLBACK {notification_change_id}",
+                reason="local acceptance",
+            )
+            assert notification_rollback["status"] == "rolled_back"
+            notification_after = asyncio.run(
+                services.multi_tenant_config_store.get_tenant_notification_config(tenant_id)
+            )
+            assert notification_after["enabled"] is notification_before["enabled"]
+            assert notification_after["webhook_secret"] == "rotated-local-secret"
             asyncio.run(_backdate_agent_workflow(services, plan_id=plan_id, change_id=str(change["id"])))
+            asyncio.run(
+                _backdate_agent_workflow(
+                    services,
+                    plan_id=notification_plan_id,
+                    change_id=notification_change_id,
+                )
+            )
             retention = asyncio.run(services.tenant_agent_retention_service.cleanup(limit=10))
-            assert retention["plans_deleted"] == 1
-            assert retention["changes_deleted"] == 1
+            assert retention["plans_deleted"] == 2
+            assert retention["changes_deleted"] == 2
             print("LOCAL_ACCEPTANCE_OK")
             return 0
         finally:
@@ -164,6 +232,29 @@ async def _backdate_agent_workflow(services, *, plan_id: str, change_id: str) ->
             (old, plan_id),
         )
         await connection.commit()
+
+
+async def _workflow_storage(services, *, table: str, record_id: str) -> str:
+    columns = {
+        "tenant_agent_plans": "manifest_json, result_json",
+        "tenant_agent_changes": "before_snapshot_json, after_snapshot_json, error_message",
+    }
+    if table not in columns:
+        raise ValueError(f"unsupported workflow table: {table}")
+    if services.database.is_postgres:
+        async with services.database.pg_connect() as connection:
+            row = await connection.fetchrow(
+                f"SELECT {columns[table]} FROM {table} WHERE id = $1",
+                record_id,
+            )
+    else:
+        async with services.database.connect() as connection:
+            cursor = await connection.execute(
+                f"SELECT {columns[table]} FROM {table} WHERE id = ?",
+                (record_id,),
+            )
+            row = await cursor.fetchone()
+    return json.dumps(dict(row), ensure_ascii=False, default=str) if row is not None else ""
 
 
 def _wait_ready(base_url: str) -> None:

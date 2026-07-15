@@ -53,6 +53,15 @@ def test_client_sends_bearer_token_without_putting_it_in_url() -> None:
     assert captured["timeout"] == 12
 
 
+def test_client_requires_https_except_for_local_acceptance() -> None:
+    with pytest.raises(ValueError, match="must use HTTPS"):
+        ZigoAiSalesClient(base_url="http://aisales.example", token="zigo_at_secret")
+    with pytest.raises(ValueError, match="must not contain credentials"):
+        ZigoAiSalesClient(base_url="https://user:password@aisales.example", token="zigo_at_secret")
+    local = ZigoAiSalesClient(base_url="http://127.0.0.1:8000", token="zigo_at_secret")
+    assert local.base_url == "http://127.0.0.1:8000"
+
+
 def test_load_manifest_accepts_raw_or_wrapped_json(tmp_path: Path) -> None:
     manifest = {"resource": "direct_prompt", "target": {"scope": "tenant"}, "spec": {}}
     raw = tmp_path / "raw.json"
@@ -110,6 +119,17 @@ def test_token_is_environment_only(monkeypatch, capsys) -> None:
         assert main(["--base-url", "https://x", "capabilities"]) == 0
     assert client_class.call_args.kwargs["token"] == "zigo_at_environment"
     assert "zigo_at_environment" not in capsys.readouterr().out
+
+
+def test_base_url_uses_environment_or_explicit_non_sensitive_argument(monkeypatch) -> None:
+    monkeypatch.setenv("ZIGO_AISALES_BASE_URL", "https://env.example")
+    assert build_parser().parse_args(["capabilities"]).base_url == "https://env.example"
+    assert (
+        build_parser().parse_args(["--base-url", "https://explicit.example", "capabilities"]).base_url
+        == "https://explicit.example"
+    )
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["capabilities", "--yes"])
 
 
 @pytest.mark.parametrize(

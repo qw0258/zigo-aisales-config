@@ -52,7 +52,7 @@ $results = foreach ($hostEntry in $hosts) {
     $runtimeVerified = $false
     $runtimeEvidence = if ($runtimeCommand) { "host command found" } else { "host command not installed" }
     if ($hostEntry.name -eq "Codex" -and $runtimeCommand -and $CodexModel) {
-        $prompt = "Do not modify files or run zigo-aisales. If the zigo-aisales-config skill is loaded, output only CODEX_SKILL_READY|zigo-aisales-config|zigo-aisales; otherwise output only CODEX_SKILL_MISSING."
+        $prompt = "Do not modify files or call the AiSales API. Confirm the zigo-aisales-config skill is loaded, run zigo-aisales --help, and output only CODEX_SKILL_READY|zigo-aisales-config|zigo-aisales if the command succeeds; otherwise output only CODEX_SKILL_MISSING."
         $previousErrorActionPreference = $ErrorActionPreference
         try {
             $ErrorActionPreference = "Continue"
@@ -62,7 +62,7 @@ $results = foreach ($hostEntry in $hosts) {
             $ErrorActionPreference = $previousErrorActionPreference
         }
         $runtimeVerified = $runtimeExitCode -eq 0 -and $output -match "CODEX_SKILL_READY\|zigo-aisales-config\|zigo-aisales"
-        $runtimeEvidence = if ($runtimeVerified) { "codex exec: Skill loaded" } else { "codex exec did not load the Skill" }
+        $runtimeEvidence = if ($runtimeVerified) { "codex exec: Skill loaded and CLI callable" } else { "codex exec did not load the Skill or call the CLI" }
     } elseif ($hostEntry.name -eq "Codex" -and $runtimeCommand) {
         $runtimeEvidence = "set -CodexModel to run Codex discovery"
     } elseif ($hostEntry.name -eq "OpenClaw" -and $runtimeCommand) {
