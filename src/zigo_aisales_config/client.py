@@ -116,7 +116,7 @@ class ZigoAiSalesClient:
         headers = {
             "Accept": "application/json",
             "Authorization": f"Bearer {self._token}",
-            "User-Agent": "zigo-aisales-config/0.1.0",
+            "User-Agent": "zigo-aisales/0.1.0",
         }
         if body is not None:
             headers["Content-Type"] = content_type

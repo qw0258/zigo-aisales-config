@@ -3,18 +3,27 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
-import uuid
 from pathlib import Path
 from typing import Any, Sequence
+
+import yaml
 
 from zigo_aisales_config.client import ApiError, ZigoAiSalesClient
 
 
+EXIT_API_ERROR = 1
+EXIT_INPUT_ERROR = 2
+EXIT_AUTH_ERROR = 3
+EXIT_CONFLICT = 4
+EXIT_VERIFICATION_FAILED = 5
+SENSITIVE_ERROR_KEY_PARTS = ("api_key", "authorization", "password", "secret", "token", "webhook_url")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="zigo-aisales-config", description="Zigo AI销冠配置管家")
+    parser = argparse.ArgumentParser(prog="zigo-aisales", description="Zigo AI销冠配置管家")
     parser.add_argument("--base-url", default=os.getenv("ZIGO_AISALES_BASE_URL", ""))
-    parser.add_argument("--token", default=os.getenv("ZIGO_AISALES_AGENT_TOKEN", ""))
     parser.add_argument("--timeout", type=float, default=30.0)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -38,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply_parser = subparsers.add_parser("apply")
     apply_parser.add_argument("plan_id")
     apply_parser.add_argument("--confirm", required=True)
-    apply_parser.add_argument("--idempotency-key", default="")
+    apply_parser.add_argument("--idempotency-key", required=True)
 
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("change_id")
@@ -56,23 +65,31 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser = subparsers.add_parser("run")
     run_parser.add_argument("manifest", type=Path)
     run_parser.add_argument("--confirm", default="")
-    run_parser.add_argument("--idempotency-key", default="")
+    run_parser.add_argument("--idempotency-key", required=True)
     return parser
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
     try:
-        payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
         raise ValueError(f"cannot read manifest {path}: {exc}") from exc
+    try:
+        if Path(path).suffix.lower() == ".json":
+            payload = json.loads(text)
+        else:
+            payload = yaml.safe_load(text)
+    except (json.JSONDecodeError, yaml.YAMLError) as exc:
+        raise ValueError(f"cannot parse manifest {path}: invalid JSON or YAML") from exc
     if isinstance(payload, dict) and isinstance(payload.get("manifest"), dict):
         payload = payload["manifest"]
     if not isinstance(payload, dict):
-        raise ValueError("manifest file must contain a JSON object")
+        raise ValueError("manifest file must contain a JSON or YAML object")
     return payload
 
 
-def emit(payload: Any, *, stream: Any = sys.stdout) -> None:
+def emit(payload: Any, *, stream: Any | None = None) -> None:
+    stream = stream or sys.stdout
     json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
     stream.write("\n")
 
@@ -97,14 +114,20 @@ def execute(args: argparse.Namespace, client: ZigoAiSalesClient) -> dict[str, An
     if args.command == "show-plan":
         return client.get_plan(args.plan_id)
     if args.command == "apply":
+        required = f"APPLY {args.plan_id}"
+        if args.confirm != required:
+            raise ValueError(f"confirmation must equal: {required}")
         return client.apply(
             args.plan_id,
             confirmation=args.confirm,
-            idempotency_key=args.idempotency_key or f"cli-{uuid.uuid4().hex}",
+            idempotency_key=args.idempotency_key,
         )
     if args.command == "verify":
         return client.verify(args.change_id)
     if args.command == "rollback":
+        required = f"ROLLBACK {args.change_id}"
+        if args.confirm != required:
+            raise ValueError(f"confirmation must equal: {required}")
         return client.rollback(args.change_id, confirmation=args.confirm, reason=args.reason)
     if args.command == "media-list":
         return client.list_media_assets()
@@ -128,7 +151,7 @@ def execute(args: argparse.Namespace, client: ZigoAiSalesClient) -> dict[str, An
         change = client.apply(
             plan_id,
             confirmation=confirmation,
-            idempotency_key=args.idempotency_key or f"cli-{uuid.uuid4().hex}",
+            idempotency_key=args.idempotency_key,
         )
         change_id = str(change.get("id") or "")
         verification = client.verify(change_id)
@@ -140,15 +163,62 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        client = ZigoAiSalesClient(base_url=args.base_url, token=args.token, timeout_seconds=args.timeout)
-        emit(execute(args, client))
+        client = ZigoAiSalesClient(
+            base_url=args.base_url,
+            token=os.getenv("ZIGO_AISALES_AGENT_TOKEN", ""),
+            timeout_seconds=args.timeout,
+        )
+        result = execute(args, client)
+        emit(result)
+        if _verification_failed(args.command, result):
+            return EXIT_VERIFICATION_FAILED
         return 0
     except ApiError as exc:
-        emit({"error": "api_error", "status": exc.status, "detail": exc.detail}, stream=sys.stderr)
-        return 2
+        emit(
+            {"error": "api_error", "status": exc.status, "detail": _sanitize_error_detail(exc.detail)},
+            stream=sys.stderr,
+        )
+        if exc.status in {401, 403}:
+            return EXIT_AUTH_ERROR
+        if exc.status == 409:
+            return EXIT_CONFLICT
+        return EXIT_API_ERROR
     except (OSError, ValueError) as exc:
         emit({"error": "input_error", "detail": str(exc)}, stream=sys.stderr)
-        return 2
+        return EXIT_INPUT_ERROR
+
+
+def _verification_failed(command: str, payload: dict[str, Any]) -> bool:
+    if str(payload.get("status") or "") in {"verification_failed", "rollback_verification_failed"}:
+        return True
+    verification = payload.get("verification")
+    if command == "verify":
+        verification = payload
+    return isinstance(verification, dict) and verification.get("matches") is False
+
+
+def _sanitize_error_detail(value: Any, *, depth: int = 0) -> Any:
+    if depth >= 5:
+        return "<truncated>"
+    if isinstance(value, dict):
+        return {
+            str(key): "<redacted>"
+            if _is_sensitive_error_key(str(key))
+            else _sanitize_error_detail(item, depth=depth + 1)
+            for key, item in list(value.items())[:20]
+        }
+    if isinstance(value, list):
+        return [_sanitize_error_detail(item, depth=depth + 1) for item in value[:20]]
+    if isinstance(value, str):
+        redacted = re.sub(r"zigo_at_[A-Za-z0-9_-]+", "<redacted>", value)
+        redacted = re.sub(r"(?i)Bearer\s+\S+", "Bearer <redacted>", redacted)
+        return redacted[:500]
+    return value
+
+
+def _is_sensitive_error_key(key: str) -> bool:
+    normalized = key.lower()
+    return normalized == "input" or any(part in normalized for part in SENSITIVE_ERROR_KEY_PARTS)
 
 
 if __name__ == "__main__":

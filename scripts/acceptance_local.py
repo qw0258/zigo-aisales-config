@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
 import socket
 import sys
 import tempfile
 import threading
 import time
-from pathlib import Path
+import uuid
+from urllib.parse import unquote, urlparse
 from urllib.request import urlopen
 
 import uvicorn
@@ -19,6 +24,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run local AiSales Agent API + CLI acceptance against a temporary DB")
     default_repo = Path(__file__).resolve().parents[2] / "AiSales"
     parser.add_argument("--aisales-repo", type=Path, default=default_repo)
+    parser.add_argument(
+        "--postgres",
+        action="store_true",
+        help="Use the local aisales_pg_test database from AISALES_TEST_POSTGRES_DSN",
+    )
     args = parser.parse_args()
     repo = args.aisales_repo.resolve()
     if not (repo / "app" / "main.py").is_file():
@@ -28,8 +38,12 @@ def main() -> int:
     from app.main import create_app
     from tests.conftest import build_test_settings
 
+    postgres_target = _postgres_target_from_env() if args.postgres else None
     with tempfile.TemporaryDirectory(prefix="zigo-aisales-acceptance-") as tmp:
         settings = build_test_settings(Path(tmp))
+        if postgres_target:
+            dsn, schema = postgres_target
+            settings = replace(settings, database_path=dsn, postgres_schema=schema)
         app = create_app(settings)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.bind(("127.0.0.1", 0))
@@ -81,12 +95,75 @@ def main() -> int:
                 reason="local acceptance",
             )
             assert rolled_back["status"] == "rolled_back"
+            asyncio.run(_backdate_agent_workflow(services, plan_id=plan_id, change_id=str(change["id"])))
+            retention = asyncio.run(services.tenant_agent_retention_service.cleanup(limit=10))
+            assert retention["plans_deleted"] == 1
+            assert retention["changes_deleted"] == 1
             print("LOCAL_ACCEPTANCE_OK")
             return 0
         finally:
             server.should_exit = True
             thread.join(timeout=10)
             sock.close()
+            if postgres_target:
+                asyncio.run(_drop_postgres_schema(*postgres_target))
+
+
+def _postgres_target_from_env() -> tuple[str, str]:
+    dsn = os.getenv("AISALES_TEST_POSTGRES_DSN", "").strip()
+    if not dsn:
+        raise SystemExit("AISALES_TEST_POSTGRES_DSN is required with --postgres")
+    parsed = urlparse(dsn)
+    database = unquote(parsed.path.lstrip("/"))
+    if parsed.scheme not in {"postgres", "postgresql"}:
+        raise SystemExit("PostgreSQL test DSN must use postgres:// or postgresql://")
+    if parsed.hostname not in {"127.0.0.1", "localhost", "::1"} or parsed.port != 15432:
+        raise SystemExit("Refusing PostgreSQL acceptance outside local port 15432")
+    if database != "aisales_pg_test":
+        raise SystemExit("Refusing PostgreSQL acceptance outside database aisales_pg_test")
+    return dsn, f"zigo_agent_acceptance_{uuid.uuid4().hex[:12]}"
+
+
+async def _drop_postgres_schema(dsn: str, schema: str) -> None:
+    import asyncpg
+
+    if not schema.startswith("zigo_agent_acceptance_"):
+        raise RuntimeError("refusing to drop schema outside the acceptance namespace")
+    connection = await asyncpg.connect(dsn)
+    try:
+        database = await connection.fetchval("SELECT current_database()")
+        if database != "aisales_pg_test":
+            raise RuntimeError("refusing to clean a non-test PostgreSQL database")
+        await connection.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+    finally:
+        await connection.close()
+
+
+async def _backdate_agent_workflow(services, *, plan_id: str, change_id: str) -> None:
+    old = (datetime.now(timezone.utc) - timedelta(days=181)).isoformat()
+    if services.database.is_postgres:
+        async with services.database.pg_connect() as connection:
+            await connection.execute(
+                "UPDATE tenant_agent_changes SET updated_at = $1 WHERE id = $2",
+                old,
+                change_id,
+            )
+            await connection.execute(
+                "UPDATE tenant_agent_plans SET updated_at = $1 WHERE id = $2",
+                old,
+                plan_id,
+            )
+        return
+    async with services.database.connect() as connection:
+        await connection.execute(
+            "UPDATE tenant_agent_changes SET updated_at = ? WHERE id = ?",
+            (old, change_id),
+        )
+        await connection.execute(
+            "UPDATE tenant_agent_plans SET updated_at = ? WHERE id = ?",
+            (old, plan_id),
+        )
+        await connection.commit()
 
 
 def _wait_ready(base_url: str) -> None:

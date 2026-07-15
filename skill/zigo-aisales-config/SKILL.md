@@ -1,12 +1,12 @@
 ---
 name: zigo-aisales-config
 description: Use when the user asks to inspect, preview, plan, apply, verify, or roll back AiSales tenant or account sales configuration through Zigo AI销冠配置管家. Covers Direct Prompt, follow-up, notifications, sales scripts, media refill rules, media assets, and friend-welcome opening configuration. Do not use for code deployment, production SSH, database writes, or platform-global configuration.
-metadata: {"openclaw":{"requires":{"bins":["zigo-aisales-config"]}}}
+metadata: {"openclaw":{"requires":{"bins":["zigo-aisales"]}}}
 ---
 
 # Zigo AI销冠配置管家
 
-通过已安装的 `zigo-aisales-config` CLI 操作 AiSales 租户级配置。连接信息来自 `ZIGO_AISALES_BASE_URL` 和 `ZIGO_AISALES_AGENT_TOKEN`；不要输出、记录或写入 Agent Token。
+通过已安装的 `zigo-aisales` CLI 操作 AiSales 租户级配置。连接信息来自 `ZIGO_AISALES_BASE_URL` 和 `ZIGO_AISALES_AGENT_TOKEN`；Token 只能由宿主 Secret 或环境变量注入，不接受命令行参数，也不要输出、记录或写入 Agent Token。
 
 ## 工作边界
 
@@ -26,24 +26,24 @@ metadata: {"openclaw":{"requires":{"bins":["zigo-aisales-config"]}}}
 只读：
 
 ```bash
-zigo-aisales-config capabilities
-zigo-aisales-config accounts
-zigo-aisales-config get direct_prompt --scope account --account-id 12
+zigo-aisales capabilities
+zigo-aisales accounts
+zigo-aisales get direct_prompt --scope account --account-id 12
 ```
 
 变更：
 
 ```bash
-zigo-aisales-config preview change.json
-zigo-aisales-config plan change.json
-zigo-aisales-config apply plan_xxx --confirm "APPLY plan_xxx" --idempotency-key task-unique-key
-zigo-aisales-config verify chg_xxx
+zigo-aisales preview change.yaml
+zigo-aisales plan change.yaml
+zigo-aisales apply plan_xxx --confirm "APPLY plan_xxx" --idempotency-key task-unique-key
+zigo-aisales verify chg_xxx
 ```
 
 回滚：
 
 ```bash
-zigo-aisales-config rollback chg_xxx --confirm "ROLLBACK chg_xxx" --reason "用户要求回滚"
+zigo-aisales rollback chg_xxx --confirm "ROLLBACK chg_xxx" --reason "用户要求回滚"
 ```
 
 Manifest 字段和资源示例见 [manifest-reference.md](references/manifest-reference.md)。

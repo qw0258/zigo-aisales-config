@@ -1,13 +1,15 @@
 param(
     [ValidateSet("All", "Codex", "OpenClaw", "CodeBuddy")]
     [string]$HostName = "All",
-    [switch]$RequireRuntime
+    [switch]$RequireRuntime,
+    [string]$CodexModel = ""
 )
 
 $ErrorActionPreference = "Stop"
 $sourceSkill = Join-Path $PSScriptRoot "..\skill\zigo-aisales-config\SKILL.md"
 $sourceSkill = (Resolve-Path -LiteralPath $sourceSkill).Path
 $sourceHash = (Get-FileHash -LiteralPath $sourceSkill -Algorithm SHA256).Hash
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 
 $hosts = @()
 if ($HostName -in @("All", "Codex")) {
@@ -49,7 +51,21 @@ $results = foreach ($hostEntry in $hosts) {
 
     $runtimeVerified = $false
     $runtimeEvidence = if ($runtimeCommand) { "host command found" } else { "host command not installed" }
-    if ($hostEntry.name -eq "OpenClaw" -and $runtimeCommand) {
+    if ($hostEntry.name -eq "Codex" -and $runtimeCommand -and $CodexModel) {
+        $prompt = "Do not modify files or run zigo-aisales. If the zigo-aisales-config skill is loaded, output only CODEX_SKILL_READY|zigo-aisales-config|zigo-aisales; otherwise output only CODEX_SKILL_MISSING."
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $output = & $runtimeCommand.Source exec --ephemeral --ignore-user-config --sandbox read-only --model $CodexModel --cd $repoRoot $prompt 2>&1 | Out-String
+            $runtimeExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        $runtimeVerified = $runtimeExitCode -eq 0 -and $output -match "CODEX_SKILL_READY\|zigo-aisales-config\|zigo-aisales"
+        $runtimeEvidence = if ($runtimeVerified) { "codex exec: Skill loaded" } else { "codex exec did not load the Skill" }
+    } elseif ($hostEntry.name -eq "Codex" -and $runtimeCommand) {
+        $runtimeEvidence = "set -CodexModel to run Codex discovery"
+    } elseif ($hostEntry.name -eq "OpenClaw" -and $runtimeCommand) {
         $output = & $runtimeCommand.Source skills info zigo-aisales-config 2>&1 | Out-String
         $runtimeVerified = $LASTEXITCODE -eq 0 -and $output -match "Ready"
         $runtimeEvidence = if ($runtimeVerified) { "openclaw skills info: Ready" } else { "openclaw did not report Ready" }

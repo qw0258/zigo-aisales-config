@@ -10,10 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "Proprietary"}
 authors = [{name = "Zigo AI"}]
-dependencies = []
+dependencies = ["PyYAML>=6,<7"]
 
 [project.scripts]
-zigo-aisales-config = "zigo_aisales_config.cli:main"
+zigo-aisales = "zigo_aisales_config.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -21,3 +21,4 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+pythonpath = ["src"]

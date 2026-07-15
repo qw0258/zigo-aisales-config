@@ -22,8 +22,11 @@ if ($HostName -in @("All", "CodeBuddy")) {
 }
 
 foreach ($entry in $targets.GetEnumerator()) {
-    $target = $entry.Value
+    $target = [IO.Path]::GetFullPath($entry.Value)
     $parent = Split-Path -Parent $target
+    if ((Split-Path -Leaf $target) -ne "zigo-aisales-config") {
+        throw "refusing unexpected skill target: $target"
+    }
     New-Item -ItemType Directory -Force -Path $parent | Out-Null
     if (Test-Path -LiteralPath $target) {
         Remove-Item -LiteralPath $target -Recurse -Force
