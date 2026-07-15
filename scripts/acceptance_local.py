@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -68,6 +69,11 @@ def main() -> int:
                 )
             )
             assert token_record["tenant_id"] == tenant_id
+            token_storage = asyncio.run(
+                _token_storage(services, token_id=int(token_record["id"]))
+            )
+            assert token_storage["token_hash"] == hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            assert raw_token not in json.dumps(token_storage, ensure_ascii=False)
             client = ZigoAiSalesClient(base_url=base_url, token=raw_token)
             assert client.capabilities()["api_version"] == "zigo.aisales/v1"
             assert client.accounts()["items"]
@@ -255,6 +261,23 @@ async def _workflow_storage(services, *, table: str, record_id: str) -> str:
             )
             row = await cursor.fetchone()
     return json.dumps(dict(row), ensure_ascii=False, default=str) if row is not None else ""
+
+
+async def _token_storage(services, *, token_id: int) -> dict:
+    if services.database.is_postgres:
+        async with services.database.pg_connect() as connection:
+            row = await connection.fetchrow(
+                "SELECT token_hash, name, scopes_json FROM tenant_agent_tokens WHERE id = $1",
+                int(token_id),
+            )
+    else:
+        async with services.database.connect() as connection:
+            cursor = await connection.execute(
+                "SELECT token_hash, name, scopes_json FROM tenant_agent_tokens WHERE id = ?",
+                (int(token_id),),
+            )
+            row = await cursor.fetchone()
+    return dict(row) if row is not None else {}
 
 
 def _wait_ready(base_url: str) -> None:
