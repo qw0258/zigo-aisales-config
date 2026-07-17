@@ -2,6 +2,8 @@
 
 `zigo-aisales-config` 是 AiSales 租户配置 Agent API 的独立 Python 包与 Skill，最终 CLI 命令是 `zigo-aisales`。当前验收宿主是 Codex 和 OpenClaw；WorkBuddy 仅保留兼容说明，不作为发布阻塞项。
 
+客户安装请直接使用 [INSTALL.md](INSTALL.md)。该文档固定到已发布版本，包含 SHA256 校验和 Token 安全边界。
+
 ## 架构边界
 
 - CLI/Skill 无数据库，只通过 HTTPS 调用 AiSales `/tenant/api/agent/v1/*`。
