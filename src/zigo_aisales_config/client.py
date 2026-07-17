@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -20,8 +20,13 @@ class ApiError(RuntimeError):
 class ZigoAiSalesClient:
     def __init__(self, *, base_url: str, token: str, timeout_seconds: float = 30.0) -> None:
         normalized_url = str(base_url or "").strip().rstrip("/")
-        if not normalized_url.startswith(("http://", "https://")):
-            raise ValueError("base_url must start with http:// or https://")
+        parsed_url = urlparse(normalized_url)
+        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+            raise ValueError("base_url must be an absolute HTTPS URL")
+        if parsed_url.username or parsed_url.password:
+            raise ValueError("base_url must not contain credentials")
+        if parsed_url.scheme != "https" and parsed_url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            raise ValueError("base_url must use HTTPS except for localhost acceptance")
         if not str(token or "").startswith("zigo_at_"):
             raise ValueError("a zigo_at_ Agent Token is required")
         self.base_url = normalized_url
@@ -116,7 +121,7 @@ class ZigoAiSalesClient:
         headers = {
             "Accept": "application/json",
             "Authorization": f"Bearer {self._token}",
-            "User-Agent": "zigo-aisales-config/0.1.0",
+            "User-Agent": "zigo-aisales/0.1.0",
         }
         if body is not None:
             headers["Content-Type"] = content_type
