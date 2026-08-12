@@ -9,6 +9,9 @@ $source = (Resolve-Path -LiteralPath $source).Path
 if (-not (Test-Path -LiteralPath (Join-Path $source "SKILL.md"))) {
     throw "SKILL.md not found: $source"
 }
+if (-not (Test-Path -LiteralPath (Join-Path $source "VERSION"))) {
+    throw "VERSION not found: $source"
+}
 
 $targets = @{}
 if ($HostName -in @("All", "Codex")) {
@@ -28,16 +31,33 @@ foreach ($entry in $targets.GetEnumerator()) {
         throw "refusing unexpected skill target: $target"
     }
     New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    if (Test-Path -LiteralPath $target) {
-        Remove-Item -LiteralPath $target -Recurse -Force
-    }
-    Copy-Item -LiteralPath $source -Destination $target -Recurse
-    if (-not (Test-Path -LiteralPath (Join-Path $target "SKILL.md"))) {
-        throw "$($entry.Key) skill installation failed: $target"
+    $staged = Join-Path $parent (".zigo-aisales-config-install-" + [guid]::NewGuid().ToString("N"))
+    $backup = ""
+    try {
+        Copy-Item -LiteralPath $source -Destination $staged -Recurse
+        if (-not (Test-Path -LiteralPath (Join-Path $staged "SKILL.md")) -or
+            -not (Test-Path -LiteralPath (Join-Path $staged "VERSION"))) {
+            throw "$($entry.Key) staged Skill verification failed: $staged"
+        }
+        if (Test-Path -LiteralPath $target) {
+            $backup = $target + ".backup-" + [guid]::NewGuid().ToString("N")
+            Move-Item -LiteralPath $target -Destination $backup
+        }
+        Move-Item -LiteralPath $staged -Destination $target
+    } catch {
+        if (Test-Path -LiteralPath $staged) {
+            Remove-Item -LiteralPath $staged -Recurse -Force
+        }
+        if ((-not (Test-Path -LiteralPath $target)) -and $backup) {
+            Move-Item -LiteralPath $backup -Destination $target
+        }
+        throw
     }
     [PSCustomObject]@{
         host = $entry.Key
         path = $target
         installed = $true
+        version = (Get-Content -LiteralPath (Join-Path $target "VERSION") -Raw).Trim()
+        backup = $backup
     }
 }

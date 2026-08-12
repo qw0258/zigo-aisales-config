@@ -1,260 +1,149 @@
 # Zigo AI销冠配置管家
 
-`zigo-aisales-config` 让 Codex、OpenClaw 等 AI 助手通过统一的 CLI，安全地读取和调整 AiSales 租户配置。
+让 Codex、OpenClaw、WorkBuddy 等 AI 助手通过统一 CLI 读取和调整 AiSales 租户配置。它的价值不只是“让 AI 改配置”，而是把每次变更放进 `预演 → 计划 → 人工确认 → 应用 → 核验 → 可选回滚` 的受控链路：配置更快，误改、越权和无法追溯的风险更低。
 
-它解决的不是“让 AI 直接改配置”，而是把每次变更放进一条受控链路：先看差异和风险，得到用户明确确认后再执行，随后核验结果，必要时可以回滚。这样既能提高配置效率，也能降低误改、越权和无法追溯的风险。
-
-> Python 包和 Skill 名称：`zigo-aisales-config`
+> Python 包和 Skill：`zigo-aisales-config`
 >
-> CLI 命令：`zigo-aisales`
+> CLI：`zigo-aisales`
 >
-> 当前验收宿主：Codex、OpenClaw；WorkBuddy 保留 CLI 兼容说明，但不作为发布验收门槛。
+> 当前公开 Release：`v0.2.0`
 
-## 核心能力
+## 先选一种开始方式
 
-| 能力 | 可以做什么 | 安全保障 |
+推荐把下面这句话发给 AI 助手：
+
+> 请打开 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md，严格按文档完成固定版本安装和 SHA256 校验。安装后先判断已发布 CLI 是否支持 configure：仅当支持、且我明确选择在当前私聊发送 Token 时，才可接收 Token，并通过 zigo-aisales configure 的非 TTY stdin 配置；不得回显、不得放入命令行参数、不得写入日志。若不支持 configure，或我不接受聊天记录保留凭据的风险，请改为指导我使用宿主 Secret 或交互式无回显配置。最后只执行 capabilities 和 accounts。
+
+安装器会固定下载并验证当前公开的 `v0.2.0`。它支持宿主 Secret、人工无回显输入，以及用户明确接受聊天留存风险后的 Agent stdin 代配；安装阶段仍只执行 `capabilities` 和 `accounts` 两个只读命令。
+
+如果你希望自己操作，或想了解完整安全边界、Token 创建、常见读写流程和排障，请阅读 [完整使用教程](docs/USER_GUIDE.md)。
+
+## 能帮你做什么
+
+| 场景 | 能力 | 对业务的价值 |
 | --- | --- | --- |
-| 发现服务能力 | 查询服务端当前支持的资源、动作和限制 | 不依赖静态文档猜测线上能力 |
-| 查看账号与配置 | 获取 Token 可见的账号、通道及当前有效配置 | Token 自动限定租户，不能覆盖为其他租户 |
-| 变更预演 | 在写入前检查 manifest，并展示将发生的变化 | `preview` 不修改配置 |
-| 生成变更计划 | 固化变更前后值、影响范围、风险和警告 | plan 有时效，过期或版本冲突必须重新生成 |
-| 受控应用 | 使用精确确认文本和幂等键执行变更 | 不提供 `--yes` 或绕过确认的入口 |
-| 结果核验 | 将实际配置与计划目标进行比对 | 不匹配时返回独立失败状态，不会假报成功 |
-| 配置回滚 | 在用户再次精确确认后撤销已应用的配置变更 | 回滚后仍需核验 |
-| 媒体管理 | 查询媒体资产；明确确认后上传新文件 | 上传是不可逆的文件创建动作，不会伪装成可回滚配置 |
-| Agent 集成 | 以 Python 包、CLI 和 Skill 供 AI 助手调用 | Token 只从宿主 Secret 或环境变量注入 |
+| 上线前检查 | 查询服务端能力、可见账号和当前有效配置 | 避免凭静态文档或错误账号做配置 |
+| 修改配置 | 支持 Direct Prompt、跟进、通知、话术、素材规则、欢迎语 | 更快调整销售策略，减少人工配置成本 |
+| 风险控制 | 写入前展示差异、影响范围、风险与警告 | 防止一处误改影响整个租户 |
+| 闭环验收 | 应用后核验；必要时经确认回滚 | 变更结果可证明、问题可恢复 |
+| Agent 协作 | CLI、Python 包和 Skill 使用同一服务契约 | 不同 AI 宿主获得一致操作体验 |
 
-## 支持哪些配置
-
-- Direct Prompt 和跟进 Prompt
-- 跟进规则
-- 通知配置
-- 销售话术设置与话术模板
-- 媒体补发规则与媒体资产
-- 加好友欢迎语
-
-配置可以作用于整个租户，也可以作用于指定账号。账号级配置支持恢复为继承租户默认值。
-
-以下边界是刻意保留的：
-
-- 通知 webhook 地址和密钥只会脱敏返回，v1 不允许 Agent 修改这些连接密钥。
-- CLI 不负责代码发布、生产 SSH、数据库直写或平台级配置。
-- 媒体文件上传后不会因配置回滚而被删除。
-
-## 工作方式
+## 标准工作流
 
 ```mermaid
 flowchart LR
-    A["读取能力与现状"] --> B["preview 预演"]
-    B --> C["plan 生成计划"]
+    A["capabilities / accounts / get"] --> B["preview"]
+    B --> C["plan"]
     C --> D{"用户精确确认"}
-    D -->|确认| E["apply 应用"]
-    D -->|不确认| X["停止，不写入"]
-    E --> F["verify 核验"]
+    D -->|确认| E["apply"]
+    D -->|拒绝| X["停止，不写入"]
+    E --> F["verify"]
     F -->|不符合预期| G{"用户确认回滚"}
-    G -->|确认| H["rollback 回滚并核验"]
+    G -->|确认| H["rollback 后再次核验"]
 ```
 
-标准变更流程是：
+AI 助手必须在 `apply` 前展示变更前后值、影响账号与通道、风险和警告。没有精确确认就停在 `plan`；核验失败时先报告真实状态，不得自行回滚。
 
-```text
-capabilities / accounts / get
-        ↓
-preview → plan → 用户确认 → apply → verify
-                                      ↓
-                           用户确认后 rollback
+## 5 分钟上手
+
+### 1. 创建专用 Token
+
+租户管理员登录 [AI销冠后台](https://u.aixiaoguan.net/)，进入“配置助手”创建 Token。默认有效期为 90 天，也可选 365 天（一年）；只查看时选择最小的只读权限，需要变更时再选择对应配置权限。完整 Token 只显示一次。
+
+> 90 天 / 365 天的新版页面交互目前属于 AiSales 主仓库待发布变更；服务端接口已支持默认 90 天、最长 365 天。应以当前线上页面实际选项为准。
+
+### 2. 安全配置连接
+
+使用宿主 Secret 或环境变量：
+
+```bash
+export ZIGO_AISALES_BASE_URL='https://v.aixiaoguan.net'
+export ZIGO_AISALES_AGENT_TOKEN='<后台创建的 Token>'
 ```
 
-AI 助手必须先展示 plan 中的变更前后值、影响账号与通道、风险和警告，再请求精确确认。没有确认时，流程停在 plan。
+不要把真实 Token 提交到 Git、manifest、命令参数或日志。`v0.2.0` 起也可在交互式终端运行以下命令并无回显输入 Token：
 
-## 客户快速安装
-
-客户只需把下面一句话发给 OpenClaw 或 WorkBuddy，助手会自动完成环境识别、固定版本安装、SHA256 校验和只读验收：
-
-> 请打开 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md，严格按文档完成安装和 SHA256 校验。安装后只执行 capabilities 和 accounts；如果缺少 ZIGO_AISALES_AGENT_TOKEN，请提示我在宿主的 Secret 或环境变量中配置，不要让我把 Token 发到聊天中。
-
-完整的自动化步骤、固定下载地址和 Token 安全边界见 [INSTALL.md](INSTALL.md)。
-
-## 开始使用
-
-### 1. 配置连接
-
-连接信息应由宿主 Secret 或环境变量注入：
-
-```powershell
-$env:ZIGO_AISALES_BASE_URL = "https://your-aisales-host"
-$env:ZIGO_AISALES_AGENT_TOKEN = "<由租户管理员创建的 Agent Token>"
+```bash
+zigo-aisales --base-url https://v.aixiaoguan.net configure
 ```
 
-CLI 不接受 `--token`。不要把 Token 写进聊天、命令历史、manifest、日志或 Git。
+如果用户明确接受聊天记录会保留凭据的风险，Agent 才可接收私聊 Token，并通过工具 API 直接写入 `configure --token-stdin` 进程的非 TTY stdin。禁止把 Token 拼进 shell 命令、`echo` 管道或 here-doc。详见教程的[凭据配置](docs/USER_GUIDE.md#配置-token三种路径)。
 
-远程地址必须使用 HTTPS，且 URL 不能包含用户名或密码；`http://` 只允许 localhost 本地验收。
+### 3. 只读验收
 
-### 2. 先做只读检查
-
-```powershell
+```bash
 zigo-aisales capabilities
 zigo-aisales accounts
+```
+
+两条命令都成功，且 `accounts` 返回的账号范围符合预期，才算首次连接验收通过。安装器不得顺手执行任何写入命令。
+
+### 4. 执行一次受控变更
+
+```bash
 zigo-aisales get direct_prompt --scope account --account-id 12
-```
-
-这一步确认服务端真实能力、Token 可见范围和当前配置，不会写入业务配置。
-
-### 3. 预演并生成计划
-
-```powershell
-zigo-aisales preview .\change.yaml
-zigo-aisales plan .\change.yaml
+zigo-aisales preview change.yaml
+zigo-aisales plan change.yaml
 zigo-aisales show-plan plan_xxx
-```
-
-`preview` 负责校验并预览差异；`plan` 生成可执行计划。执行前应再次查看 plan，确认影响范围和警告。
-
-### 4. 明确确认后应用并核验
-
-```powershell
-zigo-aisales apply plan_xxx `
-  --confirm "APPLY plan_xxx" `
-  --idempotency-key ticket-20260728-001
-
+zigo-aisales apply plan_xxx --confirm "APPLY plan_xxx" --idempotency-key ticket-20260812-001
 zigo-aisales verify chg_xxx
 ```
 
-确认文本必须与 plan ID 精确匹配。相同操作重试时应复用同一个幂等键，避免重复变更。
+相同操作重试时复用同一个幂等键。`plan` 过期、revision 冲突或核验失败时重新读取真实状态，不得绕过 API 直写数据库。
 
-### 5. 必要时回滚
+必要时，经用户再次精确确认后回滚：
 
-```powershell
-zigo-aisales rollback chg_xxx `
-  --confirm "ROLLBACK chg_xxx" `
-  --reason "验收未通过"
+```bash
+zigo-aisales rollback chg_xxx --confirm "ROLLBACK chg_xxx" --reason "验收未通过"
 ```
-
-回滚同样需要用户明确确认。若 verify 不匹配，应先报告实际状态，不应自行回滚。
-
-### 一条命令执行受控流程
-
-`run` 会依次执行 preview、plan、确认、apply 和 verify：
-
-```powershell
-zigo-aisales run .\change.yaml `
-  --idempotency-key ticket-20260728-001
-```
-
-交互式终端会在 apply 前等待精确确认；非交互宿主必须显式传入 `--confirm "APPLY plan_xxx"`。CLI 不提供跳过确认的参数。
-
-## Manifest 示例
-
-Manifest 支持 YAML 和 JSON；每个 manifest 只修改一种资源。
-
-```yaml
-api_version: zigo.aisales/v1
-kind: TenantConfigChange
-resource: direct_prompt
-target:
-  scope: account
-  account_id: 12
-state: present
-spec:
-  inherit_from_tenant: true
-```
-
-`target.scope` 可以是 `tenant` 或 `account`。使用 `account` 时，`account_id` 必须来自 `zigo-aisales accounts` 的返回结果。
-
-完整字段、跟进规则、话术模板以及删除/恢复继承示例见 [Manifest reference](skill/zigo-aisales-config/references/manifest-reference.md)。
 
 ## 命令速查
 
-| 命令 | 作用 | 是否写入 |
+| 命令 | 作用 | 是否写入业务配置 |
 | --- | --- | --- |
-| `capabilities` | 查询服务端能力 | 否 |
-| `accounts` | 查询可见账号和通道 | 否 |
+| `capabilities` | 查询服务端实际能力 | 否 |
+| `accounts` | 查询 Token 可见账号和通道 | 否 |
 | `get` | 读取指定资源的有效配置 | 否 |
 | `preview` | 校验 manifest 并预演差异 | 否 |
-| `plan` | 创建有时效的变更计划 | 仅创建工作流记录 |
-| `show-plan` | 查看已有计划 | 否 |
-| `apply` | 应用已确认的计划 | 是 |
+| `plan` / `show-plan` | 创建 / 查看有时效的变更计划 | 仅创建工作流记录 |
+| `apply` | 应用已确认计划 | 是 |
 | `verify` | 核验变更结果 | 否 |
 | `rollback` | 回滚并核验指定变更 | 是 |
 | `media-list` | 查询媒体资产 | 否 |
-| `media-upload` | 上传已明确确认的媒体文件 | 是，且文件创建不可逆 |
-| `run` | 串联 preview、plan、apply、verify | 确认后写入 |
+| `media-upload` | 上传已确认的媒体文件 | 是，文件创建不可由配置回滚 |
+| `run` | 串联预演、计划、确认、应用和核验 | 确认后写入 |
+| `configure` | 安全保存连接凭据 | 不改业务配置 |
+| `skill-update` | 校验并原子更新 Skill | 不改业务配置 |
 
-运行 `zigo-aisales --help` 或 `zigo-aisales <命令> --help` 查看参数。
+运行 `zigo-aisales --help` 或 `zigo-aisales <命令> --help`，以当前已安装版本的真实命令为准。
 
-## 安全与审计设计
+## 安全边界
 
-- CLI/Skill 本身不连接数据库，只通过 HTTPS 调用 AiSales `/tenant/api/agent/v1/*`。
-- Agent API 与 AiSales 使用同一业务配置真源，不建设第二套配置库。
-- Token 原文只显示一次，服务端只保存 SHA-256 哈希。
-- Token、plan、change 使用 AiSales 同一 schema 内的 `tenant_agent_*` 工作流表，审计复用 `tenant_audit_events`。
-- 错误输出会截断并脱敏 Token、Secret、webhook 地址和服务端 `input`。
-- plan 过期、revision 冲突或核验失败时必须停下并重新读取真实状态，不得改用数据库直写绕过。
+- Token 自动限定所属租户；CLI 不接受 `tenant_id` 覆盖，也不提供 `--token` 或跳过确认的 `--yes`。
+- 远程地址必须使用 HTTPS，URL 不能包含用户名或密码；HTTP 只允许 localhost 本地验收。
+- 通知 webhook 地址和密钥只会脱敏返回，Agent 不得修改这些连接密钥。
+- CLI/Skill 不负责代码发布、生产 SSH、数据库直写或平台级配置。
+- 媒体上传是不可逆的文件创建动作，配置回滚不会删除已经上传的文件。
 
-## 返回码
+## 版本事实
 
-| 返回码 | 含义 | 建议 |
-| --- | --- | --- |
-| `0` | 成功 | 继续下一阶段 |
-| `1` | 网络或服务端错误 | 检查连接和服务状态 |
-| `2` | 参数或 manifest 错误 | 修正输入后重新 preview |
-| `3` | Token 无效、过期或权限不足 | 轮换 Token 或补充最小必要权限 |
-| `4` | plan 过期、revision 或幂等冲突 | 重新读取配置并生成 plan |
-| `5` | verify 或 rollback verify 不匹配 | 停止扩展操作，检查实际配置 |
+| 状态 | 用户现在可以依赖的能力 |
+| --- | --- |
+| 已公开 `v0.2.0` | 固定资产与双重 SHA256 校验、CLI 受控读写、私有凭据保存、Skill 安全自动更新 |
+| 上一版本 `v0.1.0` | 支持基础读写和固定版 Skill 安装，不支持 `configure` 或自动更新 |
+| 仓库未发布源码 | 只能用于开发验收；不能当作公开资产或线上能力 |
 
-## 开发与验收
+升级与回滚不能只看仓库 `main`：必须以 GitHub Release 中真实存在并通过校验的资产为准。详细操作见[升级与回滚](docs/USER_GUIDE.md#升级与回滚)。
 
-### 从源码构建
+## 开发验证
 
-要求 Python 3.10 或更高版本：
+要求 Python 3.10+：
 
-```powershell
-python -m pip wheel . --no-deps --wheel-dir dist
-python -m pip install --user --force-reinstall `
-  .\dist\zigo_aisales_config-0.1.0-py3-none-any.whl
+```bash
+python -m pip install -e .
+python -m pytest -q
 ```
 
-生产验收不得依赖 editable install。
+生产安装不得依赖 editable install。服务端契约、本地 SQLite / PostgreSQL 端到端验收和宿主 Skill 验收说明见[完整使用教程](docs/USER_GUIDE.md)。
 
-### 安装并验证 Skill
-
-```powershell
-powershell -File .\scripts\install-skills.ps1 -HostName Codex
-powershell -File .\scripts\install-skills.ps1 -HostName OpenClaw
-
-powershell -File .\scripts\verify-hosts.ps1 `
-  -HostName Codex `
-  -CodexModel <当前账号支持的模型> `
-  -RequireRuntime
-
-powershell -File .\scripts\verify-hosts.ps1 `
-  -HostName OpenClaw `
-  -RequireRuntime
-```
-
-验证结果会区分 Skill 是否安装、文件哈希是否一致以及宿主运行时是否真正发现 Skill。
-
-### 本地端到端验收
-
-默认验收使用临时 SQLite。PostgreSQL 验收只接受本机 `127.0.0.1:15432` 的 `aisales_pg_test`，并在随机 schema 中执行完整闭环，结束后自动删除该 schema：
-
-```powershell
-$env:AISALES_TEST_POSTGRES_DSN = `
-  "postgresql://<credentials>@127.0.0.1:15432/aisales_pg_test"
-
-python scripts\acceptance_local.py `
-  --postgres `
-  --aisales-repo G:\Jo_AI\CodeX\AiSales
-```
-
-验收覆盖 `preview → plan → apply → verify → rollback`，成功时输出 `LOCAL_ACCEPTANCE_OK`。DSN 不要提交到仓库或写入共享日志。
-
-## 项目边界
-
-这个仓库提供面向 Agent 的 CLI、Python 客户端、Skill 和本地验收工具。真正的配置校验、权限控制、工作流记录、业务配置写入与审计由 AiSales 服务端负责。
-
-因此：
-
-- 本仓库可独立安装，但不能脱离 AiSales Agent API 单独完成业务配置。
-- 本地 SQLite 和测试 PostgreSQL 仅用于自动化验收，不是生产配置存储。
-- 生产启用前仍需单独验证 AiSales readiness、API 路由、工作流表、灰度 Token 和审计记录。
+这次改动如何提升用户的感知价值：用户能先看到“更快配置、降低误改、可验收可回滚”的业务收益，再按风险偏好选择最省事或更安全的安装路径，同时不会被未发布功能误导。

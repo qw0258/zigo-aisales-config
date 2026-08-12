@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import re
@@ -11,6 +12,8 @@ from typing import Any, Sequence
 import yaml
 
 from zigo_aisales_config.client import ApiError, ZigoAiSalesClient
+from zigo_aisales_config.credentials import load_credentials, save_credentials
+from zigo_aisales_config.updates import update_command_payload
 
 
 EXIT_API_ERROR = 1
@@ -29,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("capabilities")
     subparsers.add_parser("accounts")
+    configure_parser = subparsers.add_parser("configure")
+    configure_parser.add_argument("--token-stdin", action="store_true")
+    update_parser = subparsers.add_parser("skill-update")
+    update_parser.add_argument("--host", choices=["auto", "codex", "openclaw", "codebuddy"], default="auto")
+    update_parser.add_argument("--update-timeout", type=float, default=3.0)
 
     get_parser = subparsers.add_parser("get")
     get_parser.add_argument("resource")
@@ -163,9 +171,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "configure":
+            emit(_configure(args))
+            return 0
+        if args.command == "skill-update":
+            emit(update_command_payload(host=args.host, timeout=args.update_timeout))
+            return 0
+        base_url, token = _resolve_credentials(args.base_url)
         client = ZigoAiSalesClient(
-            base_url=args.base_url,
-            token=os.getenv("ZIGO_AISALES_AGENT_TOKEN", ""),
+            base_url=base_url,
+            token=token,
             timeout_seconds=args.timeout,
         )
         result = execute(args, client)
@@ -186,6 +201,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         emit({"error": "input_error", "detail": str(exc)}, stream=sys.stderr)
         return EXIT_INPUT_ERROR
+
+
+def _configure(args: argparse.Namespace) -> dict[str, Any]:
+    base_url = str(args.base_url or "").strip()
+    if not base_url:
+        base_url = load_credentials().get("base_url", "")
+    if not base_url:
+        raise ValueError("缺少服务地址；请用 --base-url https://你的服务地址 重新运行 configure")
+
+    if args.token_stdin:
+        if sys.stdin.isatty():
+            raise ValueError("--token-stdin 仅用于非交互标准输入；人工输入请移除 --token-stdin 使用无回显提示")
+        token = sys.stdin.readline().strip()
+    else:
+        if not sys.stdin.isatty():
+            raise ValueError("当前不是交互终端；Agent 配置请使用 --token-stdin，人工配置请在终端运行 configure")
+        token = getpass.getpass("Agent Token（输入不回显）：").strip()
+    if not token.startswith("zigo_at_"):
+        raise ValueError("Agent Token 无效：必须以 zigo_at_ 开头；请重新运行 configure")
+
+    validated = ZigoAiSalesClient(base_url=base_url, token=token, timeout_seconds=args.timeout)
+    path = save_credentials(base_url=validated.base_url, agent_token=token)
+    return {
+        "configured": True,
+        "base_url": validated.base_url,
+        "credentials_file": str(path),
+        "token": "zigo_at_***",
+        "next_steps": ["zigo-aisales capabilities", "zigo-aisales accounts"],
+    }
+
+
+def _resolve_credentials(base_url: str) -> tuple[str, str]:
+    effective_base_url = str(base_url or "").strip()
+    token = str(os.getenv("ZIGO_AISALES_AGENT_TOKEN", "") or "").strip()
+    if not effective_base_url or not token:
+        saved = load_credentials()
+        effective_base_url = effective_base_url or saved.get("base_url", "")
+        token = token or saved.get("agent_token", "")
+    if not effective_base_url:
+        raise ValueError("缺少服务地址；请运行 zigo-aisales --base-url https://你的服务地址 configure")
+    if not token:
+        raise ValueError("缺少 Agent Token；请运行 zigo-aisales configure 安全保存，或设置 ZIGO_AISALES_AGENT_TOKEN")
+    return effective_base_url, token
 
 
 def _verification_failed(command: str, payload: dict[str, Any]) -> bool:
