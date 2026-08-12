@@ -48,6 +48,21 @@
 }
 ```
 
+## Sales task notification
+
+`notification_config` 支持主仓库当前的销售任务通知开关。Agent API v1 不读取或修改 `webhook_url`、`webhook_secret`；下面只改开关，保留后台已经配置的连接信息。
+
+```json
+{
+  "api_version": "zigo.aisales/v1",
+  "kind": "TenantConfigChange",
+  "resource": "notification_config",
+  "target": {"scope": "tenant"},
+  "state": "present",
+  "spec": {"sales_task_notification_enabled": true}
+}
+```
+
 ## Sales script template
 
 WeCom 和 GeWe 的 step 类型不同。不要把 GeWe XML step 转成 WeCom 字段；让 preview 返回明确错误。

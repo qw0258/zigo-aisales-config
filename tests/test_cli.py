@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import stat
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,6 +36,13 @@ class _Response:
 
     def read(self) -> bytes:
         return json.dumps(self.payload).encode()
+
+
+@pytest.fixture
+def private_config_root() -> Path:
+    parent = "/tmp" if os.name != "nt" else None
+    with tempfile.TemporaryDirectory(prefix="zigo-credentials-test-", dir=parent) as temporary_directory:
+        yield Path(temporary_directory)
 
 
 def test_client_sends_bearer_token_without_putting_it_in_url() -> None:
@@ -119,6 +129,96 @@ def test_token_is_environment_only(monkeypatch, capsys) -> None:
         assert main(["--base-url", "https://x", "capabilities"]) == 0
     assert client_class.call_args.kwargs["token"] == "zigo_at_environment"
     assert "zigo_at_environment" not in capsys.readouterr().out
+
+
+def test_configure_saves_stdin_token_privately_without_echo(monkeypatch, private_config_root: Path, capsys) -> None:
+    token = "zigo_at_chat_secret"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config_root))
+    monkeypatch.delenv("ZIGO_AISALES_BASE_URL", raising=False)
+    monkeypatch.delenv("ZIGO_AISALES_AGENT_TOKEN", raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{token}\n"))
+
+    assert main(["--base-url", "https://aisales.example/", "configure", "--token-stdin"]) == 0
+
+    output = capsys.readouterr().out
+    assert token not in output
+    assert "zigo_at_***" in output
+    assert "zigo-aisales capabilities" in output
+    assert "zigo-aisales accounts" in output
+    credentials_file = private_config_root / "zigo-aisales" / "credentials.json"
+    assert json.loads(credentials_file.read_text(encoding="utf-8")) == {
+        "agent_token": token,
+        "base_url": "https://aisales.example",
+    }
+    if os.name != "nt":
+        assert stat.S_IMODE(credentials_file.stat().st_mode) == 0o600
+        assert stat.S_IMODE(credentials_file.parent.stat().st_mode) == 0o700
+
+
+def test_configure_uses_hidden_prompt_for_manual_input(
+    monkeypatch, private_config_root: Path, capsys
+) -> None:
+    token = "zigo_at_manual_secret"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config_root))
+    monkeypatch.delenv("ZIGO_AISALES_AGENT_TOKEN", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    with patch("zigo_aisales_config.cli.getpass.getpass", return_value=token) as prompt:
+        assert main(["--base-url", "https://aisales.example", "configure"]) == 0
+
+    prompt.assert_called_once()
+    assert token not in capsys.readouterr().out
+    saved = json.loads(
+        (private_config_root / "zigo-aisales" / "credentials.json").read_text(encoding="utf-8")
+    )
+    assert saved["agent_token"] == token
+
+
+def test_commands_load_saved_credentials_and_environment_takes_priority(
+    monkeypatch, private_config_root: Path, capsys
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config_root))
+    monkeypatch.delenv("ZIGO_AISALES_BASE_URL", raising=False)
+    monkeypatch.delenv("ZIGO_AISALES_AGENT_TOKEN", raising=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO("zigo_at_saved\n"))
+    assert main(["--base-url", "https://saved.example", "configure", "--token-stdin"]) == 0
+    capsys.readouterr()
+
+    with patch("zigo_aisales_config.cli.ZigoAiSalesClient") as client_class:
+        client_class.return_value.capabilities.return_value = {"ok": True}
+        assert main(["capabilities"]) == 0
+    assert client_class.call_args.kwargs["base_url"] == "https://saved.example"
+    assert client_class.call_args.kwargs["token"] == "zigo_at_saved"
+
+    monkeypatch.setenv("ZIGO_AISALES_BASE_URL", "https://environment.example")
+    monkeypatch.setenv("ZIGO_AISALES_AGENT_TOKEN", "zigo_at_environment")
+    with patch("zigo_aisales_config.cli.ZigoAiSalesClient") as client_class:
+        client_class.return_value.accounts.return_value = {"items": []}
+        assert main(["accounts"]) == 0
+    assert client_class.call_args.kwargs["base_url"] == "https://environment.example"
+    assert client_class.call_args.kwargs["token"] == "zigo_at_environment"
+
+
+def test_configure_refuses_echoing_tty_for_token_stdin(monkeypatch, tmp_path: Path, capsys) -> None:
+    class InteractiveInput(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr("sys.stdin", InteractiveInput("zigo_at_must_not_echo\n"))
+    assert main(["--base-url", "https://aisales.example", "configure", "--token-stdin"]) == 2
+    error = capsys.readouterr().err
+    assert "移除 --token-stdin" in error
+    assert "zigo_at_must_not_echo" not in error
+    assert not (tmp_path / "zigo-aisales" / "credentials.json").exists()
+
+
+def test_skill_update_does_not_require_api_credentials(capsys) -> None:
+    payload = {"package_version": "0.2.0", "results": [], "restart_required": False}
+    with patch("zigo_aisales_config.cli.update_command_payload", return_value=payload) as update:
+        assert main(["skill-update", "--host", "codex", "--update-timeout", "1.5"]) == 0
+
+    update.assert_called_once_with(host="codex", timeout=1.5)
+    assert json.loads(capsys.readouterr().out) == payload
 
 
 def test_base_url_uses_environment_or_explicit_non_sensitive_argument(monkeypatch) -> None:

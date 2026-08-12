@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zigo-aisales-config"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Zigo AI销冠配置管家 CLI"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,6 +17,9 @@ zigo-aisales = "zigo_aisales_config.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "zigo_aisales_config.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

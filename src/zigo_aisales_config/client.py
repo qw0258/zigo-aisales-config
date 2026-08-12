@@ -9,6 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from zigo_aisales_config import __version__
+
 
 class ApiError(RuntimeError):
     def __init__(self, *, status: int, detail: Any) -> None:
@@ -121,7 +123,7 @@ class ZigoAiSalesClient:
         headers = {
             "Accept": "application/json",
             "Authorization": f"Bearer {self._token}",
-            "User-Agent": "zigo-aisales/0.1.0",
+            "User-Agent": f"zigo-aisales/{__version__}",
         }
         if body is not None:
             headers["Content-Type"] = content_type
