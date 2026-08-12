@@ -16,7 +16,7 @@
 
 安装器会固定下载并验证当前公开的 `v0.2.0`。它支持宿主 Secret、人工无回显输入，以及用户明确接受聊天留存风险后的 Agent stdin 代配；安装阶段仍只执行 `capabilities` 和 `accounts` 两个只读命令。
 
-如果你希望自己操作，或想了解完整安全边界、Token 创建、常见读写流程和排障，请阅读 [完整使用教程](docs/USER_GUIDE.md)。
+固定资产和校验步骤见 [INSTALL.md](INSTALL.md)。如果你希望自己操作，或想了解完整安全边界、Token 创建、常见读写流程和排障，请阅读 [完整使用教程](docs/USER_GUIDE.md)。
 
 ## 能帮你做什么
 
