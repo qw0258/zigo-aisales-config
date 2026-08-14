@@ -33,7 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("capabilities")
     subparsers.add_parser("accounts")
     configure_parser = subparsers.add_parser("configure")
-    configure_parser.add_argument("--token-stdin", action="store_true")
+    token_source = configure_parser.add_mutually_exclusive_group()
+    token_source.add_argument("--token-stdin", action="store_true")
+    token_source.add_argument("--token", default="")
     update_parser = subparsers.add_parser("skill-update")
     update_parser.add_argument("--host", choices=["auto", "codex", "openclaw", "codebuddy"], default="auto")
     update_parser.add_argument("--update-timeout", type=float, default=3.0)
@@ -210,7 +212,9 @@ def _configure(args: argparse.Namespace) -> dict[str, Any]:
     if not base_url:
         raise ValueError("缺少服务地址；请用 --base-url https://你的服务地址 重新运行 configure")
 
-    if args.token_stdin:
+    if args.token:
+        token = str(args.token).strip()
+    elif args.token_stdin:
         if sys.stdin.isatty():
             raise ValueError("--token-stdin 仅用于非交互标准输入；人工输入请移除 --token-stdin 使用无回显提示")
         token = sys.stdin.readline().strip()

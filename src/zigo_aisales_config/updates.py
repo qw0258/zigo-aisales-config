@@ -112,14 +112,7 @@ def update_installed_skills(
     results: list[UpdateResult] = []
     for host_name, target in targets:
         if not target.is_dir():
-            results.append(
-                UpdateResult(
-                    host=host_name,
-                    target=str(target),
-                    status="not_installed",
-                    detail="installed Skill directory was not found",
-                )
-            )
+            valid_targets.append((host_name, target, "0.0.0"))
             continue
         try:
             current_version = _read_installed_version(target)
@@ -219,7 +212,7 @@ def update_installed_skills(
                 UpdateResult(
                     host=host_name,
                     target=str(target),
-                    status="updated",
+                    status="updated" if current_version != "0.0.0" else "installed",
                     current_version=current_version,
                     available_version=release.version,
                     backup_path=str(backup) if backup else "",
@@ -285,7 +278,11 @@ def _resolve_targets(host: str, home: Path) -> list[tuple[str, Path]]:
         for name in names
     ]
     if normalized == "auto":
-        targets = [(name, target) for name, target in targets if target.is_dir()]
+        targets = [
+            (name, target)
+            for name, target in targets
+            if target.parents[1].is_dir()
+        ]
     return targets
 
 

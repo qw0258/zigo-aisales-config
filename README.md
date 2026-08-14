@@ -6,17 +6,17 @@
 >
 > CLI：`zigo-aisales`
 >
-> 当前公开 Release：`v0.2.0`
+> 待发布版本：`v0.3.0`
 
 ## 先选一种开始方式
 
-推荐把下面这句话发给 AI 助手：
+`v0.3.0` 发布后，把下面这句话和 Agent Token 发给 AI 助手：
 
-> 请打开 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md，严格按文档完成固定版本安装和 SHA256 校验。安装后先判断已发布 CLI 是否支持 configure：仅当支持、且我明确选择在当前私聊发送 Token 时，才可接收 Token，并通过 zigo-aisales configure 的非 TTY stdin 配置；不得回显、不得放入命令行参数、不得写入日志。若不支持 configure，或我不接受聊天记录保留凭据的风险，请改为指导我使用宿主 Secret 或交互式无回显配置。最后只执行 capabilities 和 accounts。
+> 请根据当前系统执行 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md 中的一键安装器。服务地址使用 https://v.aixiaoguan.net，Token 是 `<TOKEN>`。我接受 Token 可能保留在聊天、命令参数和宿主审计中的风险。只有 installed、configured、capabilities_ok、accounts_ok 全为 true 才报告完成；不要执行任何业务配置写入，也不要展示 Token。
 
-安装器会固定下载并验证当前公开的 `v0.2.0`。它支持宿主 Secret、人工无回显输入，以及用户明确接受聊天留存风险后的 Agent stdin 代配；安装阶段仍只执行 `capabilities` 和 `accounts` 两个只读命令。
+正式安装器会自动下载最新 Release、定位 CLI 绝对路径、保存 Token，并执行 `capabilities` 和 `accounts` 两个只读命令。它不依赖跨命令 PATH，也不自动修改业务规则。
 
-固定资产和校验步骤见 [INSTALL.md](INSTALL.md)。如果你希望自己操作，或想了解完整安全边界、Token 创建、常见读写流程和排障，请阅读 [完整使用教程](docs/USER_GUIDE.md)。
+执行契约和结果格式见 [INSTALL.md](INSTALL.md)。如果你希望自己操作，或想了解 Token 创建、常见读写流程和排障，请阅读 [完整使用教程](docs/USER_GUIDE.md)。
 
 ## 能帮你做什么
 
@@ -61,13 +61,13 @@ export ZIGO_AISALES_BASE_URL='https://v.aixiaoguan.net'
 export ZIGO_AISALES_AGENT_TOKEN='<后台创建的 Token>'
 ```
 
-不要把真实 Token 提交到 Git、manifest、命令参数或日志。`v0.2.0` 起也可在交互式终端运行以下命令并无回显输入 Token：
+不要把真实 Token 提交到 Git 或 manifest。人工操作可在交互式终端运行以下命令并无回显输入 Token：
 
 ```bash
 zigo-aisales --base-url https://v.aixiaoguan.net configure
 ```
 
-如果用户明确接受聊天记录会保留凭据的风险，Agent 才可接收私聊 Token，并通过工具 API 直接写入 `configure --token-stdin` 进程的非 TTY stdin。禁止把 Token 拼进 shell 命令、`echo` 管道或 here-doc。详见教程的[凭据配置](docs/USER_GUIDE.md#配置-token三种路径)。
+如果用户明确接受聊天、命令参数和宿主审计可能保留凭据，可以使用正式安装器一次完成安装、`configure --token` 和只读验收。详见[一键安装说明](INSTALL.md)。
 
 ### 3. 只读验收
 
@@ -119,7 +119,7 @@ zigo-aisales rollback chg_xxx --confirm "ROLLBACK chg_xxx" --reason "验收未�
 
 ## 安全边界
 
-- Token 自动限定所属租户；CLI 不接受 `tenant_id` 覆盖，也不提供 `--token` 或跳过确认的 `--yes`。
+- Token 自动限定所属租户；CLI 不接受 `tenant_id` 覆盖，也不提供跳过业务写入确认的 `--yes`。`--token` 仅属于 `configure` 子命令。
 - 远程地址必须使用 HTTPS，URL 不能包含用户名或密码；HTTP 只允许 localhost 本地验收。
 - 通知 webhook 地址和密钥只会脱敏返回，Agent 不得修改这些连接密钥。
 - CLI/Skill 不负责代码发布、生产 SSH、数据库直写或平台级配置。
@@ -129,7 +129,8 @@ zigo-aisales rollback chg_xxx --confirm "ROLLBACK chg_xxx" --reason "验收未�
 
 | 状态 | 用户现在可以依赖的能力 |
 | --- | --- |
-| 已公开 `v0.2.0` | 固定资产与双重 SHA256 校验、CLI 受控读写、私有凭据保存、Skill 安全自动更新 |
+| 已公开 `v0.2.0` | CLI 受控读写、私有凭据保存、Skill 安全自动更新；尚不支持新的一键安装器 |
+| 待发布 `v0.3.0` | 正式跨平台安装器、Token 参数配置、绝对路径调用和只读连通验收 |
 | 上一版本 `v0.1.0` | 支持基础读写和固定版 Skill 安装，不支持 `configure` 或自动更新 |
 | 仓库未发布源码 | 只能用于开发验收；不能当作公开资产或线上能力 |
 

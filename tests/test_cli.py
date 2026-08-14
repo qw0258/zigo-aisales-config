@@ -155,6 +155,41 @@ def test_configure_saves_stdin_token_privately_without_echo(monkeypatch, private
         assert stat.S_IMODE(credentials_file.parent.stat().st_mode) == 0o700
 
 
+def test_configure_saves_argument_token_without_echo(monkeypatch, private_config_root: Path, capsys) -> None:
+    token = "zigo_at_one_click_secret"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config_root))
+
+    assert main(["--base-url", "https://aisales.example/", "configure", "--token", token]) == 0
+
+    captured = capsys.readouterr()
+    assert token not in captured.out
+    assert token not in captured.err
+    assert json.loads(
+        (private_config_root / "zigo-aisales" / "credentials.json").read_text(encoding="utf-8")
+    ) == {"agent_token": token, "base_url": "https://aisales.example"}
+
+
+def test_configure_rejects_invalid_argument_token_without_echo(
+    monkeypatch, private_config_root: Path, capsys
+) -> None:
+    token = "invalid_one_click_secret"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(private_config_root))
+
+    assert main(["--base-url", "https://aisales.example", "configure", "--token", token]) == 2
+
+    captured = capsys.readouterr()
+    assert token not in captured.out
+    assert token not in captured.err
+    assert not (private_config_root / "zigo-aisales" / "credentials.json").exists()
+
+
+def test_configure_token_sources_are_mutually_exclusive() -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(
+            ["--base-url", "https://aisales.example", "configure", "--token", "zigo_at_x", "--token-stdin"]
+        )
+
+
 def test_configure_uses_hidden_prompt_for_manual_input(
     monkeypatch, private_config_root: Path, capsys
 ) -> None:
