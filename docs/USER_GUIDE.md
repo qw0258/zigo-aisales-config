@@ -15,32 +15,31 @@
 
 | 状态 | 含义 |
 | --- | --- |
-| 公开 Release `v0.2.0` | 用户现在可下载并按固定 SHA256 验证的版本 |
-| 仓库当前源码 | 可以用于开发验收，但可能尚无对应公开资产 |
+| 公开 Release `v0.2.0` | 当前客户可下载版本，尚不包含新的一键安装器 |
+| 待发布 `v0.3.0` | 已实现正式安装器和 Token 参数配置，发布后由安装器直接获取 |
 | 线上 AiSales | 页面和 API 是否已部署的最终事实；不能由本仓库代码推断 |
 
-`v0.2.0` 已提供 `configure`、私聊 Token stdin 自动保存和 Skill 安全更新。仓库后续未发布代码仍不能当作公开资产；每次安装以 [INSTALL.md](../INSTALL.md) 固定的 Release URL 和 SHA256 为准。
+不要把仓库开发代码当作已经发布的客户能力。一键安装器必须等包含 `configure --token` 的新 Release 发布后才能完成闭环。
 
 ## 一键安装
 
 把下面这句话发给 AI 助手：
 
-> 请打开 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md，严格按文档完成固定版本安装和 SHA256 校验。安装后先判断已发布 CLI 是否支持 configure：仅当支持、且我明确选择在当前私聊发送 Token 时，才可接收 Token，并通过 zigo-aisales configure 的非 TTY stdin 配置；不得回显、不得放入命令行参数、不得写入日志。若不支持 configure，或我不接受聊天记录保留凭据的风险，请改为指导我使用宿主 Secret 或交互式无回显配置。最后只执行 capabilities 和 accounts。
+> 请根据当前系统执行 https://raw.githubusercontent.com/qw0258/zigo-aisales-config/main/INSTALL.md 中的一键安装器。服务地址使用 https://v.aixiaoguan.net，Token 是 `<TOKEN>`。我接受 Token 可能保留在聊天、命令参数和宿主审计中的风险。只有 installed、configured、capabilities_ok、accounts_ok 全为 true 才报告完成；不要执行任何业务配置写入，也不要展示 Token。
 
 安装器会：
 
-1. 检查 Python、pip 和下载工具；
-2. 只从固定的 GitHub Release 地址下载；
-3. 同时校验文档固定哈希、`SHA256SUMS.txt` 和文件实际哈希；
-4. 以当前用户身份安装，不使用管理员、`root` 或 `sudo`；
-5. 检测到 OpenClaw 时安装已校验的 Skill，并保留旧 Skill 备份；
-6. 最多执行 `capabilities` 和 `accounts` 两个只读验收命令。
+1. 检查宿主现有的 Python 3.10+ 和 pip；
+2. 从 GitHub 最新正式 Release 下载并安装 CLI；
+3. 定位 CLI 绝对路径，不依赖 PATH；
+4. 保存 Token 并执行 `capabilities`、`accounts`；
+5. 输出统一 JSON，并尝试更新已经存在的 Agent Skill。
 
-任一校验失败都应停止。不要允许 Agent 临时更换镜像、tag、分支或下载源“继续试试”。
+Windows 使用 `install.ps1`，macOS/Linux 使用 `install.sh`。完整命令、输出格式和完成边界见 [INSTALL.md](../INSTALL.md)。
 
-## 手工安装当前公开版
+## 手工安装当前公开版（旧版回退）
 
-最完整的 Windows、macOS 和 Linux 命令见 [INSTALL.md](../INSTALL.md)。以下是人工操作的最短说明。
+以下固定 `v0.2.0` 步骤仅用于旧版回退，不是新的一键安装路径。
 
 当前固定资产：
 
@@ -114,24 +113,22 @@ CLI 使用无回显输入读取 Token，并保存到当前用户的私有凭据�
 
 POSIX 系统的凭据文件权限强制为 `0600`，目录尽量为 `0700`；无法落实文件私有权限时 CLI 拒绝保存。环境变量优先于保存的凭据，显式 `--base-url` 又优先于保存的地址。
 
-### C. 私聊 Token 后由 Agent 自动配置
+### C. 私聊 Token 后由 Agent 一键配置
 
-这条路径更省事，但不是“Token 不留痕”：聊天正文和宿主工具审计可能保留凭据。只能在你确认这是私聊、接受记录保留风险、且已安装 CLI 的 `--help` 明确包含 `configure` 后使用。
+这条路径最省事，但不是“Token 不留痕”：聊天正文、命令参数、进程信息和宿主工具审计都可能保留凭据。只有明确接受这些风险后才使用。
 
 你可以发送：
 
-> 我明确选择在当前私聊发送 Token，并接受聊天记录会保留凭据的风险。请不要回显、转贴或总结 Token，不要把它放入命令行参数、shell 文本、日志、文件名或错误信息；请启动 `zigo-aisales --base-url https://v.aixiaoguan.net configure --token-stdin`，再通过宿主工具 API 把下一行 Token 直接写入该进程的非 TTY stdin。配置成功后只执行 `zigo-aisales capabilities` 和 `zigo-aisales accounts`，只报告状态和账号数量。Token：`<TOKEN>`
+> 请按 [INSTALL.md](../INSTALL.md) 执行对应系统的正式安装器。服务地址是 https://v.aixiaoguan.net，Token 是 `<TOKEN>`。我接受聊天和命令审计留存风险。只有四项成功标志均为 true 才报告完成，不要展示 Token 或执行业务配置写入。
 
 Agent 必须遵守：
 
-- 只能通过工具 API 直接写进已启动进程的 stdin；不得使用 `echo <TOKEN> | ...`、here-doc、命令替换或任何包含 Token 的 shell 命令；
-- 不得回显、复述、总结或在最终报告展示 Token；不得开启 shell tracing；
-- 不得把 Token 写入 Agent 自建脚本、临时文件或应用日志；
-- `configure` 必须拒绝 TTY 上的 `--token-stdin`，避免终端回显；
-- 保存成功后只运行 `capabilities` 和 `accounts`；不能顺便读取或修改业务配置；
-- 任务结束后提醒用户：聊天记录已经包含凭据，应按实际风险在后台撤销并创建新 Token。
+- Windows 使用 `install.ps1 -BaseUrl <url> -Token <token>`；macOS/Linux 使用 `install.sh --base-url <url> --token <token>`；
+- 安装器内部调用 `configure --token`，但任何输出不得包含 Token；
+- 只有 `installed`、`configured`、`capabilities_ok`、`accounts_ok` 全为 `true` 才算完成；
+- 失败时按 JSON 的 `stage` 和 `remediation` 处理，不顺便读取或修改业务配置。
 
-如果 `zigo-aisales --help` 没有 `configure`，说明仍是旧版；Agent 必须拒绝接收或保存 Token，改走路径 A。不要从聊天复制 Token 到临时环境变量来模拟 `configure`。
+如果最新公开 Release 还没有 `configure --token`，说明新版本尚未发布；不能把源码能力说成客户已经可用。
 
 ## 首次验收
 
@@ -224,7 +221,7 @@ zigo-aisales rollback chg_xxx \
 
 ## 升级与回滚
 
-### 当前 `v0.2.0`
+### 当前公开版与下一版本
 
 升级前先记录当前版本：
 
@@ -232,7 +229,7 @@ zigo-aisales rollback chg_xxx \
 python3 -c "from importlib.metadata import version; print(version('zigo-aisales-config'))"
 ```
 
-只安装 GitHub Release 中真实存在、且 SHA256 已在 [INSTALL.md](../INSTALL.md) 固定的新资产。不要把 `main` 分支、草稿版本号或尚未上传的文件当成可下载 Release。
+一键安装器查询 GitHub 最新正式 Release。不要把 `main` 分支、草稿版本号或尚未上传的文件当成可下载 CLI；发布新版本前，客户仍只能获得 `v0.2.0` 能力。
 
 需要回退 CLI 时，重新下载、校验并强制安装上一已知良好 wheel：
 
@@ -272,11 +269,11 @@ zigo-aisales --help
 
 ### 可以把 Token 直接发给 Agent 吗？
 
-可以，但仅限正式发布支持 `configure --token-stdin` 的版本、私聊、用户明确同意，而且聊天和工具审计可能长期保留凭据。更推荐宿主 Secret 或人工无回显输入。发过聊天后应根据风险撤销并轮换。
+可以。正式发布支持 `configure --token` 后，用户明确同意即可由安装器代配；聊天、命令参数和宿主审计可能长期保留凭据。更看重安全时仍推荐宿主 Secret 或人工无回显输入。
 
 ### 为什么旧版 `v0.1.0` 不能帮我自动保存聊天里的 Token？
 
-因为它还没有私有凭据文件和 stdin 配置命令。把 Token 临时塞进 shell、命令参数或脚本会扩大泄露面，所以安装器必须停下并指导你用宿主 Secret。
+因为它还没有私有凭据文件和自动配置命令。请先升级到支持正式安装器的 Release。
 
 ### 页面为什么没有 365 天选项？
 
@@ -284,7 +281,7 @@ zigo-aisales --help
 
 ### `zigo-aisales: command not found`
 
-用户级脚本目录可能不在当前 `PATH`。运行 `python3 -m site --user-base`，把其 `bin`（Windows 为 `Scripts`）仅加入当前进程 `PATH`，或重新打开终端。不要为了省事改成管理员安装。
+新安装器返回 `cli_path` 并始终使用绝对路径，不需要修复 PATH。旧版人工安装可运行 `python3 -m site --user-base` 查找 `bin`（Windows 为 `Scripts`）。
 
 ### `capabilities` 返回 401 / 403
 

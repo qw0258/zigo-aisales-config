@@ -31,7 +31,7 @@ def test_package_metadata_and_skill_share_release_version() -> None:
     skill_version = ROOT.joinpath("skill/zigo-aisales-config/VERSION").read_text(encoding="utf-8").strip()
     skill_metadata = json.loads(next(line.removeprefix("metadata: ") for line in skill.splitlines() if line.startswith("metadata: ")))
 
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
     assert skill_version == __version__
     assert skill_metadata["version"] == __version__
     assert "version" not in project

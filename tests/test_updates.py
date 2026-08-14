@@ -174,6 +174,24 @@ def test_successful_update_atomically_replaces_skill_and_keeps_backup(tmp_path: 
     assert backup.joinpath("SKILL.md").read_text(encoding="utf-8") == "# existing skill\n"
 
 
+def test_auto_installs_skill_when_supported_host_root_exists(tmp_path: Path) -> None:
+    tmp_path.joinpath(".codex").mkdir()
+    archive = _skill_zip("0.2.0")
+
+    results = updates.update_installed_skills(
+        host="auto",
+        home=tmp_path,
+        download=_downloader(_release_downloads("0.2.0", archive)),
+    )
+
+    assert len(results) == 1
+    assert results[0].host == "codex"
+    assert results[0].status == "installed"
+    assert results[0].current_version == "0.0.0"
+    assert results[0].backup_path == ""
+    assert tmp_path.joinpath(".codex/skills/zigo-aisales-config/SKILL.md").is_file()
+
+
 def test_atomic_replace_failure_restores_existing_target(tmp_path: Path, monkeypatch) -> None:
     target = _installed_skill(tmp_path, "codex", "0.1.0")
     staged = tmp_path / ".staged-skill"

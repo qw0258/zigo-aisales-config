@@ -1,7 +1,7 @@
 ---
 name: zigo-aisales-config
 description: Use when the user asks to inspect, preview, plan, apply, verify, or roll back AiSales tenant or account sales configuration through Zigo AI销冠配置管家. Covers Direct Prompt, follow-up, notifications, sales scripts, media refill rules, media assets, and friend-welcome opening configuration. Do not use for code deployment, production SSH, database writes, or platform-global configuration.
-metadata: {"version":"0.2.0","openclaw":{"requires":{"bins":["zigo-aisales"]}}}
+metadata: {"version":"0.3.0","openclaw":{"requires":{"bins":["zigo-aisales"]}}}
 ---
 
 # Zigo AI销冠配置管家
@@ -12,18 +12,18 @@ metadata: {"version":"0.2.0","openclaw":{"requires":{"bins":["zigo-aisales"]}}}
 
 - 网络、版本、SHA256、ZIP 安全检查或替换失败时，保留现有可用版本并继续当前任务，不要为了更新失败中止配置工作。
 - 更新成功后提示用户：当前会话已经加载的 Skill 内容不会热替换，新版本从下次新会话开始生效；不要在当前会话假装使用新能力。
-- 自动更新只接受严格更高且不高于当前 CLI 的稳定版；如果新 Skill 需要更新的 CLI，先保留当前 Skill 并提示升级 CLI。不要降级本地 Skill，也不把分支、预发布版或没有校验清单的文件当作正式更新。
+- 自动更新只接受严格更高且不高于当前 CLI 的正式版本；如果新 Skill 需要更新的 CLI，先保留当前 Skill 并提示升级 CLI。不要降级本地 Skill，也不把分支或没有校验清单的文件当作正式更新。
 
-通过已安装的 `zigo-aisales` CLI 操作 AiSales 租户级配置。连接信息优先来自宿主 Secret / 环境变量，也可以由新版 CLI 的 `configure` 安全保存。Token 永远不接受命令行参数，不得回显、复述、写入日志、脚本或 manifest。
+通过已安装的 `zigo-aisales` CLI 操作 AiSales 租户级配置。连接信息可由宿主 Secret、环境变量或 `configure` 保存。用户明确要求一键安装时，可在说明聊天和宿主审计可能留存凭据后，通过正式安装器传入 Token；任何输出都不得回显 Token。
 
 ## Token 配置
 
-优先让用户把 Token 配置到宿主 Secret 或环境变量。用户希望由 Agent 代配时，先明确提示：聊天记录可能保留凭据；只有用户知情并明确选择在当前私聊发送 Token 后才接收。收到后不要复述或展示 Token，并按以下方式配置：
+优先让用户把 Token 配置到宿主 Secret 或环境变量。用户明确选择在私聊中一键代配时，提示聊天记录、命令参数和宿主审计可能留存凭据；收到后不要复述或展示 Token，并按以下方式配置：
 
-1. 先用 `zigo-aisales --help` 确认当前已安装版本真实支持 `configure`；`v0.2.0` 起提供该命令，旧版缺少时回到 Secret / 环境变量路径，不得虚构或模拟。
-2. 启动 `zigo-aisales --base-url https://v.aixiaoguan.net configure --token-stdin`，再通过宿主工具的 stdin API 把 Token 直接写入该进程的非 TTY 标准输入。
-3. 禁止把 Token 拼进 shell 命令，禁止 `echo TOKEN | ...`、here-doc、临时脚本、命令参数或日志。配置结果只报告成功或脱敏错误。
-4. 配置成功后只执行 `capabilities` 和 `accounts` 做只读验收；失败时停止，不执行其他命令。
+1. Windows 执行正式 `install.ps1 -BaseUrl <url> -Token <token>`；macOS/Linux 执行正式 `install.sh --base-url <url> --token <token>`。
+2. 以安装器最终 JSON 为准；只有 `installed`、`configured`、`capabilities_ok`、`accounts_ok` 全为 `true` 才报告一键配置完成。
+3. 失败时只报告 `stage`、脱敏原因和最短处理办法，不要自行执行任何业务写入。
+4. 已安装环境仍可直接使用 `configure --token`；人工配置继续使用无回显的 `configure`。
 
 ## 工作边界
 
